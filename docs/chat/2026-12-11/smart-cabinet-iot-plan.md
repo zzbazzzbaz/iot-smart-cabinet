@@ -183,15 +183,22 @@ IoT学习/
 │   └── plugins/iot/              # Antigravity 项目级 MCP 插件（wokwi + emqx）
 ├── docs/
 │   └── chat/2026-12-11/
-│       └── smart-cabinet-iot-plan.md
+│       ├── smart-cabinet-iot-plan.md
+│       └── development-milestones.md
 ├── firmware/                     # Wokwi ESP32 MicroPython 仿真工程
+│   ├── .python-version           # Python 3.14 (uv 独立虚拟环境)
+│   ├── pyproject.toml
+│   ├── uv.lock
 │   ├── wokwi.toml
 │   ├── diagram.json
+│   ├── config.py                 # 宿主机烧录期 pydantic-settings 校验 ../.env
+│   ├── constants.py              # 业务与硬件静态常量
+│   ├── build_flash.py
 │   └── main.py
 ├── backend/                      # FastAPI + SQLAlchemy/asyncpg + Aliyun FC 部署配置
+│   ├── pyproject.toml            # uv 独立虚拟环境与依赖管理
 │   ├── app/
-│   ├── requirements.txt
-│   └── s.yaml                    # Serverless Devs 部署到阿里云 FC 3.0 (cn-beijing)
+│   └── s.yaml                    # 部署到阿里云 FC 3.0 (cn-beijing)
 └── frontend/                     # Vue 3 + Vite 前端工程
 ```
 

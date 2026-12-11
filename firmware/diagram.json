@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "author": "Smart Cabinet IoT",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 40,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-slide-potentiometer",
+      "id": "pot1",
+      "top": -30,
+      "left": -280,
+      "attrs": { "travelLength": "30", "value": "310" }
+    },
+    {
+      "type": "wokwi-slide-potentiometer",
+      "id": "pot2",
+      "top": 70,
+      "left": -280,
+      "attrs": { "travelLength": "30", "value": "0" }
+    },
+    {
+      "type": "wokwi-slide-potentiometer",
+      "id": "pot3",
+      "top": 170,
+      "left": -280,
+      "attrs": { "travelLength": "30", "value": "972" }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo1",
+      "top": -40,
+      "left": 180,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo2",
+      "top": 70,
+      "left": 180,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo3",
+      "top": 180,
+      "left": 180,
+      "attrs": {}
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "pot1:VCC", "esp:3V3", "red", [] ],
+    [ "pot1:GND", "esp:GND.1", "black", [] ],
+    [ "pot1:SIG", "esp:34", "green", [] ],
+
+    [ "pot2:VCC", "esp:3V3", "red", [] ],
+    [ "pot2:GND", "esp:GND.1", "black", [] ],
+    [ "pot2:SIG", "esp:35", "blue", [] ],
+
+    [ "pot3:VCC", "esp:3V3", "red", [] ],
+    [ "pot3:GND", "esp:GND.1", "black", [] ],
+    [ "pot3:SIG", "esp:32", "purple", [] ],
+
+    [ "servo1:V+", "esp:5V", "red", [] ],
+    [ "servo1:GND", "esp:GND.2", "black", [] ],
+    [ "servo1:PWM", "esp:13", "orange", [] ],
+
+    [ "servo2:V+", "esp:5V", "red", [] ],
+    [ "servo2:GND", "esp:GND.2", "black", [] ],
+    [ "servo2:PWM", "esp:12", "yellow", [] ],
+
+    [ "servo3:V+", "esp:5V", "red", [] ],
+    [ "servo3:GND", "esp:GND.2", "black", [] ],
+    [ "servo3:PWM", "esp:14", "cyan", [] ]
+  ],
+  "dependencies": {}
+}
