@@ -155,8 +155,9 @@ ESP32 通过标准 `umqtt.simple` 直连 EMQX Cloud Serverless（TLS 端口 `888
 | `GET` | `/api/health` | 健康检查（含数据库连接状态） |
 | `GET` | `/api/slots` | 获取 3 个格子的最新状态与压力数值 |
 | `GET` | `/api/slots/{slot_no}/history?limit=50` | 获取指定格子的历史压力趋势数据 |
+| `GET` | `/api/commands?limit=20` | 获取最近的开关门控制指令审计日志 |
 | `POST` | `/api/slots/{slot_no}/command` | 下发开关门指令（Body: `{"action": "open" \| "close"}`），调用 EMQX REST API `/api/v5/publish` 并记录日志 |
-| `POST` | `/api/iot/webhook` | 接收 EMQX 数据集成 Webhook 转发的设备上报数据（校验自定义 Header Token），更新 `cabinet_slots` 并写入 `telemetry_logs` |
+| `POST` | `/api/iot/webhook` | 接收 EMQX 数据集成 Webhook 转发的设备上报数据（校验自定义 Header `X-Webhook-Secret`），更新 `cabinet_slots` 并写入 `telemetry_logs` |
 
 ---
 
@@ -179,6 +180,7 @@ IoT学习/
 ├── .env.example                  # 环境变量模板（不含真实密钥）
 ├── .gitignore
 ├── opencode.json                 # OpenCode 项目级 MCP 配置（wokwi + emqx）
+├── .vscode/extensions.json       # 推荐项目级 Wokwi 插件
 ├── .agents/
 │   └── plugins/iot/              # Antigravity 项目级 MCP 插件（wokwi + emqx）
 ├── docs/
@@ -192,15 +194,53 @@ IoT学习/
 │   ├── wokwi.toml
 │   ├── diagram.json
 │   ├── src/                      # 芯片端 MicroPython 代码（自动打包进 vfs.bin）
-│   │   ├── main.py
-│   │   └── constants.py
+│   │   ├── constants.py
+│   │   ├── hardware.py
+│   │   ├── network_wifi.py
+│   │   ├── mqtt_client.py
+│   │   └── main.py
 │   └── tools/                    # 宿主机打包与配置校验（Mac Python 3.14）
 │       └── build_flash.py
-├── backend/                      # FastAPI + SQLAlchemy/asyncpg + Aliyun FC 部署配置
-│   ├── pyproject.toml            # uv 独立虚拟环境与依赖管理
+├── backend/                      # FastAPI + SQLAlchemy/asyncpg + Aliyun FC 部署
+│   ├── .python-version           # Python 3.12（与阿里云 FC Python312 公共层版本一致）
+│   ├── pyproject.toml
+│   ├── uv.lock
 │   ├── app/
-│   └── s.yaml                    # 部署到阿里云 FC 3.0 (cn-beijing)
-└── frontend/                     # Vue 3 + Vite 前端工程
+│   │   ├── constants.py
+│   │   ├── config.py
+│   │   ├── models.py
+│   │   ├── database.py           # NullPool Serverless 异步引擎
+│   │   ├── schemas.py
+│   │   ├── emqx_client.py
+│   │   ├── repository.py
+│   │   ├── main.py
+│   │   └── routers/
+│   │       ├── health.py
+│   │       ├── slots.py
+│   │       ├── commands.py
+│   │       └── webhook.py
+│   ├── tools/
+│   │   ├── init_db.py
+│   │   └── deploy_fc.py          # x86_64 依赖打包 + OSS 临时中转 + FC 3.0 发布
+│   └── tests/
+└── frontend/                     # Vue 3 + Vite + TypeScript 前端控制台
+    ├── package.json
+    ├── pnpm-workspace.yaml
+    ├── .env.development / .env.production
+    ├── src/
+    │   ├── types/cabinet.ts
+    │   ├── utils/formatters.ts
+    │   ├── api/cabinetApi.ts
+    │   ├── composables/useCabinetDashboard.ts
+    │   ├── styles/main.css
+    │   ├── components/
+    │   │   ├── CabinetHeader.vue
+    │   │   ├── PressureSparkline.vue
+    │   │   ├── SlotCard.vue
+    │   │   └── CommandLogTable.vue
+    │   ├── App.vue
+    │   └── main.ts
+    └── tests/
 ```
 
 ---
@@ -213,14 +253,15 @@ IoT学习/
 | 北京 VPC & VSwitch | ✅ 已创建 | `vpc-2zeudj07e2ifleczifz9k` / `vsw-2ze1gpd8p185nm6i2h9ap` (`cn-beijing-i`) |
 | PostgreSQL 17.12 数据库 | ✅ 已就绪 | 复用 `43.140.218.98:18086`，已建独立库 `iot_cabinet` + 独立普通账号 `iot_cabinet_app`（原 RDS 测试实例已释放，¥0 额外费用） |
 | EMQX Cloud Serverless（杭州） | ✅ 已就绪 | `b1650b06.ala.cn-hangzhou.emqxsl.cn:8883`，API Key 已验证，已通过 API 创建设备账号 `cabinet-01`（原阿里云 IoT 与 RAM 子账号已清理） |
+| 阿里云 FC 3.0 服务 (`cn-beijing`) | ✅ 已部署 | 函数 `iot-cabinet-api`（`custom.debian12` + `Python312` 公共层），公网地址：`https://iot-cabinet-api-wigudfyygi.cn-beijing.fcapp.run` |
 | Wokwi & EMQX 项目级 MCP | ✅ 已就绪 | 已精简为 Antigravity（`.agents/plugins/iot/`）+ OpenCode（`opencode.json`），均自动读取 `.env` |
 
 ---
 
-## 9. 后续阶段路线图（确认本方案后依次实施）
+## 9. 实施进度与路线图
 
-1. **阶段 1 — 硬件仿真跑通**：在 `firmware/` 创建 Wokwi 电路图与 MicroPython 代码，使用 Wokwi MCP / CLI 启动仿真，验证 ESP32 连上 EMQX Cloud Serverless（杭州）并收发 MQTT。
-2. **阶段 2 — FastAPI 后端与数据库**：初始化 PostgreSQL 表结构，完成 REST API、Webhook 接收端与 EMQX `/api/v5/publish` 下发逻辑，本地联调通过。
-3. **阶段 3 — Vue 3 前端面板**：完成三格柜子可视化控制与压力实时监控界面。
-4. **阶段 4 — 阿里云 FC 3.0 上云联调**：通过 Serverless Devs 部署 FastAPI 至北京区 FC，在 EMQX 控制台配置 Webhook 数据集成指向 FC 公网 URL，完成全链路云端闭环。
-5. **阶段 5（二期规划）— AIoT 升级**：基于 FastMCP 封装柜门控制与压力查询工具，接入 LangChain / Pydantic AI Agent；后续替换为真实 ESP32 + 电磁锁 + 压力传感器硬件。
+1. ✅ **阶段 1 — 硬件仿真跑通（M1）**：在 `firmware/` 完成电路定义与模块化 MicroPython 固件，验证 ESP32 TLS 直连 EMQX（杭州）并收发遥测/开关锁报文。
+2. ✅ **阶段 2 — FastAPI 后端与数据库（M2）**：初始化 PostgreSQL 表结构，完成 REST API、EMQX 信封解包 Webhook 与 REST 下行控制逻辑（18 项单测通过）。
+3. ✅ **阶段 3 — Vue 3 前端面板（M2）**：完成三格状态卡片、SVG 压力趋势图、RTT 延迟观测、自动同步开关与指令审计日志表（9 项单测与生产构建通过，浏览器端零 CORS 实测通过）。
+4. ✅ **阶段 4 — 阿里云 FC 3.0 上云与链路验证（M2）**：通过 `backend/tools/deploy_fc.py` 部署 FastAPI 至北京区 FC（`https://iot-cabinet-api-wigudfyygi.cn-beijing.fcapp.run`）并完成端到端实测；**待操作**：在 EMQX Cloud 控制台「数据集成 → Webhook」配置规则，使设备上报自动实时推送至 FC。
+5. ⏳ **阶段 5（二期规划）— AIoT 升级（M3）**：待吃透 M1/M2 后启动，基于 FastMCP 封装柜门控制与压力查询工具，接入 LangChain / Pydantic AI Agent；后续替换为真实 ESP32 + 电磁锁 + 压力传感器硬件。

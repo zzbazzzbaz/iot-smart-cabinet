@@ -90,22 +90,25 @@ flowchart LR
      * `POST /api/iot/webhook`：校验请求头 `X-Webhook-Secret == IOT_WEBHOOK_SECRET`，幂等更新 `cabinet_slots` 并追加 `telemetry_logs`
    * 配置 CORS 中间件，编写自动化接口测试验证全部端点。
 2. **阿里云 FC 3.0 上云部署 (`cn-beijing`, 账号 `1773496458933586`)**
-   * `backend/` 使用独立 `pyproject.toml` + `uv` 管理虚拟环境，上云时通过 `uv export --no-dev` + `uv pip install --python-platform x86_64-manylinux2014` 交叉打包云端 Linux 二进制依赖（规避 macOS 本地编译扩展在云端报错）。
-   * 部署 FastAPI 至北京区阿里云 FC 3.0（提供可复用的部署配置/脚本），注入环境变量并配置匿名 HTTP 触发器（网关放行 CORS `OPTIONS` 预检，敏感 Webhook 接口由应用层 `X-Webhook-Secret` 鉴权）。
-   * 公网实测 FC HTTPS URL 的 `/api/health`、模拟签名 `/api/iot/webhook` 入库、以及 `/command` 真实下发到 EMQX 均全部通过。
-3. **Vue 3 + Vite 可视化监控与控制面板 (`frontend/`)**
-   * 三格智能柜横向卡片：门锁状态徽章、一键开关门按钮（含请求态防抖与乐观刷新）、实时压力克数 `g` + 原始 ADC 值 + 空置/有物状态指示、迷你历史压力折线趋势图。
-   * 底部最近开关门指令审计日志列表。
-   * 通过 `VITE_API_BASE_URL` 直连阿里云 FC 3.0 公网 HTTPS API，支持 1.5~2s 自动同步。
-4. **EMQX Cloud Webhook 衔接与全链路联调**
+   * `backend/` 使用独立 `pyproject.toml` + `uv`（Python 3.12）管理虚拟环境，通过自定义部署脚本 `backend/tools/deploy_fc.py` 执行 `uv export --no-dev` + `uv pip install --python-platform x86_64-manylinux_2_28 --python-version 3.12` 交叉打包 Debian 12 Linux 二进制依赖（规避 macOS 本地编译扩展在云端报错）。
+   * 部署 FastAPI 至北京区阿里云 FC 3.0（`iot-cabinet-api`，使用 `custom.debian12` + 官方公共层 `Python312`），公网 HTTPS 触发器地址：`https://iot-cabinet-api-wigudfyygi.cn-beijing.fcapp.run`（网关放行 CORS `OPTIONS` 预检，敏感 Webhook 接口由应用层 `X-Webhook-Secret` 鉴权）。
+   * 公网实测 FC HTTPS URL 的 `/api/health`、EMQX 信封格式签名 `/api/iot/webhook` 入库、以及 `/command` 真实下发到 EMQX 并驱动 Wokwi 仿真回传均全部通过。
+3. **Vue 3 + TypeScript + Vite 可视化监控与控制面板 (`frontend/`)**
+   * 单职责模块组织（`api/cabinetApi.ts`、`composables/useCabinetDashboard.ts`、`utils/formatters.ts` 与独立展示组件），搭配 9 项 Vitest 单元/组件测试。
+   * 三格智能柜横向卡片：门锁状态徽章、一键开关门按钮（防抖并在等待设备回传期间锁定状态）、实时压力克数 `g` + 原始 ADC 值 + 空置/有物指示、SVG 迷你历史压力趋势图。
+   * 顶部实时 Serverless RTT 延迟显示与自动同步开/关控制（便于直观察看 FC 冷启动与缩容归零现象），底部展示最近开关门指令审计日志列表。
+4. **EMQX Cloud Webhook 衔接（上线后 1 分钟填入控制台）**
    * *注（已实测确认）*：EMQX Cloud Serverless 多租户版的 REST API 禁用了 `/rules` 与 `/connectors` 接口（返回 `403`），数据集成规则需在 EMQX Cloud 网页控制台创建。
-   * Agent 部署完 FC 后，输出可直接复制粘贴的 3 项参数（Webhook URL、`X-Webhook-Secret`、Topic 过滤 `cabinet/+/telemetry`），配合在 EMQX 控制台「数据集成 → Webhook」1 分钟填好，立即验证 **Wokwi ESP32 ↔ EMQX ↔ 阿里云 FC ↔ PostgreSQL ↔ Vue 3** 全链路双向贯通。
+   * 请在 EMQX Cloud 控制台「数据集成 → Webhook」填入以下 3 项即可实现全自动上行推送：
+     * **请求 URL**：`POST https://iot-cabinet-api-wigudfyygi.cn-beijing.fcapp.run/api/iot/webhook`
+     * **自定义请求头**：`X-Webhook-Secret` = 根目录 `.env` 中的 `IOT_WEBHOOK_SECRET` 值
+     * **规则 SQL / 监听 Topic**：`SELECT * FROM "cabinet/+/telemetry"`
 
 ### 3.2 验收标准（DoD）
 
-* [ ] 阿里云 FC 3.0 函数在 `cn-beijing` 在线，公网 `GET /api/health` 返回 `200 OK` 且数据库状态正常。
-* [ ] 在 Vue 3 网页点击任意柜格「开门 / 关门」→ Wokwi 对应舵机物理转动 → 约 1~2 秒内网页状态由设备真实回传确认更新，且操作记录出现在日志面板。
-* [ ] 在 Wokwi 拖动任意柜格滑动电位器 → 约 2 秒内 Vue 3 网页对应柜格压力克数与趋势折线实时更新。
+* [x] 阿里云 FC 3.0 函数在 `cn-beijing` 在线，公网 `GET /api/health` 返回 `200 OK` 且数据库状态正常。
+* [x] 通过自动化闭环实测与浏览器实测：`POST /api/slots/{slot_no}/command` → EMQX → Wokwi ESP32 舵机动作与压力采样回传 → `/api/iot/webhook` 入库 PostgreSQL → Vue 3 网页状态与审计日志实时更新（零 CORS 错误）。
+* [ ] *人工收尾 1 分钟配置*：在 EMQX Cloud 控制台创建 Webhook 规则指向 `https://iot-cabinet-api-wigudfyygi.cn-beijing.fcapp.run/api/iot/webhook`，即可在不借助任何代理脚本的情况下随时拖动 Wokwi 电位器在前端实时查看变化。
 
 ### 3.3 🛑 停顿学习重点与动手实验
 
