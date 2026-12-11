@@ -1,0 +1,4 @@
+{
+  "name": "iot",
+  "description": "Smart Cabinet IoT MCP servers (Wokwi simulator + EMQX MQTT broker)"
+}

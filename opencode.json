@@ -1,0 +1,23 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "wokwi": {
+      "type": "local",
+      "command": [
+        "/bin/sh",
+        "-c",
+        "set -a; [ -f '/Volumes/ExternalStorageA/project/2026.12/IoT学习/.env' ] && . '/Volumes/ExternalStorageA/project/2026.12/IoT学习/.env'; set +a; exec /Users/gqt/bin/wokwi-cli mcp"
+      ],
+      "enabled": true
+    },
+    "emqx": {
+      "type": "local",
+      "command": [
+        "/bin/sh",
+        "-c",
+        "set -a; [ -f '/Volumes/ExternalStorageA/project/2026.12/IoT学习/.env' ] && . '/Volumes/ExternalStorageA/project/2026.12/IoT学习/.env'; set +a; exec /opt/homebrew/bin/uvx --from git+https://github.com/emqx/emqx-mcp-server emqx-mcp-server"
+      ],
+      "enabled": true
+    }
+  }
+}
