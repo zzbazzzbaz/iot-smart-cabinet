@@ -1,4 +1,11 @@
-"""Build ESP32 MicroPython LittleFS image and flasher_args.json for Wokwi."""
+"""宿主机固件打包脚本（仅在 Mac Python 3.14 运行，不进入 ESP32 芯片）。
+
+职责：
+1. 严格校验根目录 .env 中的 EMQX 连接配置（无默认值，缺项即报错）；
+2. 下载官方 ESP32 MicroPython 解释器固件（烧录地址 0x1000）；
+3. 将 src/ 下全部 .py 源码与 /device_config.json 打包为 2MB LittleFS 镜像 vfs.bin（烧录地址 0x200000）；
+4. 生成 Wokwi / ESP-IDF 标准的烧录地址清单 flasher_args.json。
+"""
 
 import json
 import urllib.request
@@ -51,10 +58,13 @@ def load_device_config() -> dict[str, str | int]:
 
 def main() -> None:
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
+
+    # 1. 下载或复用官方 MicroPython 解释器二进制
     mpy_bin = BUILD_DIR / "micropython.bin"
     if not mpy_bin.exists():
         urllib.request.urlretrieve(MPY_URL, mpy_bin)
 
+    # 2. 在内存中格式化 2MB LittleFS 虚拟磁盘，写入全部芯片端源码和 /device_config.json
     fs = LittleFS(block_size=BLOCK_SIZE, block_count=BLOCK_COUNT, disk_version=0x00020000)
     for src in sorted(SRC_DIR.glob("*.py")):
         with fs.open(f"/{src.name}", "wb") as dst:
@@ -63,6 +73,7 @@ def main() -> None:
         dst.write(json.dumps(load_device_config()).encode("utf-8"))
     (BUILD_DIR / "vfs.bin").write_bytes(fs.context.buffer)
 
+    # 3. 写出烧录地址映射表，供 wokwi.toml（或真板 esptool）按地址加载两块二进制
     manifest = {
         "write_flash_args": ["--flash_mode", "dio", "--flash_size", "4MB", "--flash_freq", "40m"],
         "flash_settings": {"flash_mode": "dio", "flash_size": "4MB", "flash_freq": "40m"},
