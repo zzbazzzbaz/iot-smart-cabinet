@@ -44,8 +44,8 @@ flowchart LR
    * 配置 `board-esp32-devkit-c-v4` 主控板。
    * 接入 3 个滑动电位器 (`wokwi-slide-potentiometer`) 至 **ADC1** 引脚 `GPIO 34 / 35 / 32`（避开开启 Wi-Fi 后失效的 ADC2），连接 `3V3` 与 `GND`。
    * 接入 3 个舵机 (`wokwi-servo`) 至 PWM 引脚 `GPIO 13 / 12 / 14`，连接 `5V` 与 `GND`。
-2. **配置校验与业务常量分离 (`firmware/config.py` & `firmware/constants.py`)**
-   * `firmware/config.py` 使用 `pydantic-settings` 严格加载根目录 `.env`（无默认值），由 `build_flash.py` 在打包期校验并序列化为芯片闪存内的 `/device_config.json`；业务 Topic 模板与 GPIO 引脚等静态常量独立存放于 `firmware/constants.py`。
+2. **配置校验与业务常量分离 (`firmware/tools/config.py` & `firmware/src/constants.py`)**
+   * `firmware/tools/config.py` 使用标准库严格加载根目录 `.env`（无默认值，缺项即报错），由 `tools/build_flash.py` 在打包期序列化为芯片闪存内的 `/device_config.json`；业务 Topic 模板与 GPIO 引脚等静态常量独立存放于 `firmware/src/constants.py`（`pydantic-settings` 留待 M2 服务端 `backend/` 中作为真正的运行时配置使用）。
 3. **MicroPython 固件实现 (`firmware/main.py`)**
    * 连接虚拟 Wi-Fi `Wokwi-GUEST`。
    * 初始化 3 路 `ADC`（12-bit `0~4095`，`ATTN_11DB` 全量程映射为 `0~1000g` 压力值）与 3 路 `50Hz PWM` 舵机控制（`0°` 关锁 / `90°` 开锁）。

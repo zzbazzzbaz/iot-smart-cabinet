@@ -191,10 +191,11 @@ IoT学习/
 │   ├── uv.lock
 │   ├── wokwi.toml
 │   ├── diagram.json
-│   ├── config.py                 # 宿主机烧录期 pydantic-settings 校验 ../.env
-│   ├── constants.py              # 业务与硬件静态常量
-│   ├── build_flash.py
-│   └── main.py
+│   ├── src/                      # 芯片端 MicroPython 代码（自动打包进 vfs.bin）
+│   │   ├── main.py
+│   │   └── constants.py
+│   └── tools/                    # 宿主机打包与配置校验（Mac Python 3.14）
+│       └── build_flash.py
 ├── backend/                      # FastAPI + SQLAlchemy/asyncpg + Aliyun FC 部署配置
 │   ├── pyproject.toml            # uv 独立虚拟环境与依赖管理
 │   ├── app/
