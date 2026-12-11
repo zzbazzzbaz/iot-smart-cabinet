@@ -9,6 +9,11 @@ node_modules/
 dist/
 .s/
 .DS_Store
-.vscode/
+.vscode/*
+!.vscode/extensions.json
 .idea/
 firmware/build/
+backend/build/
+.pytest_cache/
+.ruff_cache/
+coverage/
