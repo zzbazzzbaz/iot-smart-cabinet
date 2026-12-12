@@ -5,7 +5,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from app.clients.emqx import EmqxClient, EmqxPublishError
+from app.infra.emqx import EmqxClient, EmqxPublishError
 
 
 def _make_client(handler: Callable[[httpx.Request], httpx.Response]) -> EmqxClient:

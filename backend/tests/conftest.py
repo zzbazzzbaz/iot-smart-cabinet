@@ -7,11 +7,11 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.clients.emqx import EmqxClient, EmqxPublishError, PublishStatus, get_emqx_client
 from app.core import constants
 from app.core.config import Settings, get_settings
 from app.db.models import Base, CabinetSlot
 from app.db.session import get_db_session, insert_cabinet_slot
+from app.infra.emqx import EmqxClient, EmqxPublishError, PublishStatus, get_emqx_client
 from app.main import create_app
 
 TEST_WEBHOOK_SECRET = "test-webhook-secret-token"
