@@ -76,6 +76,24 @@ def run_aliyun_fc(
     )
 
 
+def build_function_payload(env_map: dict[str, str], image: str) -> dict:
+    return {
+        "description": "Smart Cabinet IoT Serverless API (Python 3.14 Custom Container)",
+        "runtime": FC_RUNTIME,
+        "cpu": 0.5,
+        "memorySize": 512,
+        "diskSize": 512,
+        "timeout": 30,
+        "instanceConcurrency": 20,
+        "internetAccess": True,
+        "customContainerConfig": {
+            "image": image,
+            "port": FC_CONTAINER_PORT,
+        },
+        "environmentVariables": {key: env_map[key] for key in REQUIRED_APP_ENV_KEYS},
+    }
+
+
 def delete_existing_function(env_map: dict[str, str]) -> None:
     triggers_resp = run_aliyun_fc(
         env_map,
@@ -117,68 +135,6 @@ def wait_for_function_ready(env_map: dict[str, str], timeout_s: int = 180) -> No
     raise TimeoutError(
         f"Timed out waiting for FC function {FC_FUNCTION_NAME} to become Active"
     )
-
-
-def deploy_container_function(env_map: dict[str, str], image: str) -> None:
-    payload = {
-        "description": "Smart Cabinet IoT Serverless API (Python 3.14 Custom Container)",
-        "runtime": FC_RUNTIME,
-        "cpu": 0.5,
-        "memorySize": 512,
-        "diskSize": 512,
-        "timeout": 30,
-        "instanceConcurrency": 20,
-        "internetAccess": True,
-        "customContainerConfig": {
-            "image": image,
-            "port": FC_CONTAINER_PORT,
-        },
-        "environmentVariables": {key: env_map[key] for key in REQUIRED_APP_ENV_KEYS},
-    }
-
-    existing = run_aliyun_fc(
-        env_map, ["GetFunction", "--functionName", FC_FUNCTION_NAME], check=False
-    )
-    exists = (
-        existing.get("error_code") != "FunctionNotFound"
-        and existing.get("status_code") != 404
-    )
-
-    if exists and existing.get("runtime") != FC_RUNTIME:
-        print(
-            f"Recreating {FC_FUNCTION_NAME} to migrate runtime {existing.get('runtime')} -> {FC_RUNTIME}..."
-        )
-        delete_existing_function(env_map)
-        exists = False
-
-    if not exists:
-        print(
-            f"Creating FC 3.0 container function {FC_FUNCTION_NAME} with image {image}..."
-        )
-        run_aliyun_fc(
-            env_map,
-            [
-                "CreateFunction",
-                "--body",
-                json.dumps({"functionName": FC_FUNCTION_NAME, **payload}),
-            ],
-        )
-    else:
-        print(
-            f"Updating FC 3.0 container function {FC_FUNCTION_NAME} with image {image}..."
-        )
-        run_aliyun_fc(
-            env_map,
-            [
-                "UpdateFunction",
-                "--functionName",
-                FC_FUNCTION_NAME,
-                "--body",
-                json.dumps(payload),
-            ],
-        )
-
-    wait_for_function_ready(env_map)
 
 
 def ensure_http_trigger(env_map: dict[str, str]) -> str:
@@ -261,15 +217,83 @@ def verify_health(fc_url: str, retries: int = 10) -> None:
     raise RuntimeError(f"Health check failed for {health_url}: {last_err}")
 
 
+def deploy_with_rollback(env_map: dict[str, str], image: str) -> str:
+    existing = run_aliyun_fc(
+        env_map, ["GetFunction", "--functionName", FC_FUNCTION_NAME], check=False
+    )
+    exists = (
+        existing.get("error_code") != "FunctionNotFound"
+        and existing.get("status_code") != 404
+    )
+    previous_image: str | None = None
+
+    if exists and existing.get("runtime") == FC_RUNTIME:
+        previous_image = (existing.get("customContainerConfig") or {}).get("image")
+    elif exists:
+        delete_existing_function(env_map)
+        exists = False
+
+    payload = build_function_payload(env_map, image)
+
+    try:
+        if not exists:
+            print(
+                f"Creating FC 3.0 container function {FC_FUNCTION_NAME} with image {image}..."
+            )
+            run_aliyun_fc(
+                env_map,
+                [
+                    "CreateFunction",
+                    "--body",
+                    json.dumps({"functionName": FC_FUNCTION_NAME, **payload}),
+                ],
+            )
+        else:
+            print(
+                f"Updating FC 3.0 container function {FC_FUNCTION_NAME} with image {image}..."
+            )
+            run_aliyun_fc(
+                env_map,
+                [
+                    "UpdateFunction",
+                    "--functionName",
+                    FC_FUNCTION_NAME,
+                    "--body",
+                    json.dumps(payload),
+                ],
+            )
+
+        wait_for_function_ready(env_map)
+        fc_url = ensure_http_trigger(env_map)
+        verify_health(fc_url)
+        return fc_url
+    except (RuntimeError, TimeoutError):
+        if previous_image and previous_image != image:
+            print(
+                f"Deployment failed; rolling back {FC_FUNCTION_NAME} to {previous_image}..."
+            )
+            rollback_payload = build_function_payload(env_map, previous_image)
+            run_aliyun_fc(
+                env_map,
+                [
+                    "UpdateFunction",
+                    "--functionName",
+                    FC_FUNCTION_NAME,
+                    "--body",
+                    json.dumps(rollback_payload),
+                ],
+            )
+            wait_for_function_ready(env_map)
+        raise
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
     args = parser.parse_args()
 
     env_map = load_env_map()
-    deploy_container_function(env_map, args.image)
-    fc_url = ensure_http_trigger(env_map)
-    verify_health(fc_url)
+    fc_url = deploy_with_rollback(env_map, args.image)
     print(f"FC_PUBLIC_URL={fc_url}")
 
 

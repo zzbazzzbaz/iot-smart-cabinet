@@ -1,43 +1,10 @@
-name: Deploy Backend to Aliyun FC
+name: CD Deploy Backend
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "backend/**"
-      - "deploy/**"
-      - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.14"
-
-      - name: Install dependencies
-        run: uv sync --frozen
-
-      - name: Lint and typecheck
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-          uv run ty check
-
-      - name: Run unit tests
-        run: uv run pytest -v
-
   deploy:
-    needs: test
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       ALIYUN_REGION: ${{ vars.ALIYUN_REGION }}
@@ -46,6 +13,18 @@ jobs:
       ACR_REPOSITORY: ${{ vars.ACR_REPOSITORY }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+
+      - name: Run backend checks
+        working-directory: backend
+        run: |
+          uv sync --frozen
+          uv run ruff check .
+          uv run ty check
+          uv run pytest -v
 
       - name: Install Aliyun CLI
         run: |
@@ -91,6 +70,17 @@ jobs:
             ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/${{ env.ACR_REPOSITORY }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Run database migrations
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EMQX_API_URL: ${{ secrets.EMQX_API_URL }}
+          EMQX_API_KEY: ${{ secrets.EMQX_API_KEY }}
+          EMQX_API_SECRET: ${{ secrets.EMQX_API_SECRET }}
+          EMQX_DEVICE_ID: ${{ secrets.EMQX_DEVICE_ID }}
+          IOT_WEBHOOK_SECRET: ${{ secrets.IOT_WEBHOOK_SECRET }}
+        run: uv run alembic upgrade head
 
       - name: Deploy container image to Aliyun FC 3.0
         env:
