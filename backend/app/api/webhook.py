@@ -4,10 +4,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import constants, repository
-from app.config import Settings, get_settings
-from app.database import get_db_session
-from app.schemas import WebhookAckResponse, WebhookTelemetryInput
+from app.core import constants
+from app.core.config import Settings, get_settings
+from app.db import repository
+from app.db.session import get_db_session
+from app.schemas.webhook import WebhookAckResponse, WebhookTelemetryInput
 
 router = APIRouter(prefix="/api/iot", tags=["iot"])
 
@@ -19,7 +20,6 @@ async def receive_telemetry_webhook(
     settings: Annotated[Settings, Depends(get_settings)],
     webhook_secret: Annotated[str | None, Header(alias=constants.WEBHOOK_SECRET_HEADER)] = None,
 ) -> WebhookAckResponse:
-    """接收 EMQX 数据集成 Webhook 转发的上行遥测报文并入库。"""
     if not webhook_secret or not hmac.compare_digest(webhook_secret, settings.iot_webhook_secret):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid webhook secret")
 

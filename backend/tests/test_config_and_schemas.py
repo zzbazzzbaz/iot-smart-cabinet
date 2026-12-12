@@ -4,9 +4,10 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from app.config import Settings
-from app.models import CabinetSlot
-from app.schemas import SlotRead, WebhookTelemetryInput
+from app.core.config import Settings
+from app.db.models import CabinetSlot
+from app.schemas.slot import SlotRead
+from app.schemas.webhook import WebhookTelemetryInput
 
 ENV_KEYS = (
     "DATABASE_URL",

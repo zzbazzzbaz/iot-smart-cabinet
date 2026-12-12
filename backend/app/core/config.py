@@ -5,12 +5,10 @@ from typing import Annotated
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT_ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
+ROOT_ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
 
 
 class Settings(BaseSettings):
-    """服务端运行时配置（严格从环境变量或根目录 .env 读取，不设置任何敏感默认值）。"""
-
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV_PATH,
         env_file_encoding="utf-8",
@@ -27,5 +25,4 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """延迟加载并缓存全局配置，便于测试环境覆写或延迟注入环境变量。"""
     return Settings()

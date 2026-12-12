@@ -1,10 +1,8 @@
-"""初始化 PostgreSQL 数据表结构并写入初始柜格记录。"""
-
 import asyncio
 
-from app import constants
-from app.config import get_settings
-from app.database import build_async_engine, ensure_schema_and_seed
+from app.core import constants
+from app.core.config import get_settings
+from app.db.session import build_async_engine, ensure_schema_and_seed
 
 
 async def init_database() -> None:

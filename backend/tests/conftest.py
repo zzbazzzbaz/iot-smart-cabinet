@@ -7,9 +7,9 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.config import Settings, get_settings
-from app.database import ensure_schema_and_seed, get_db_session
-from app.emqx_client import EmqxClient, EmqxPublishError, PublishStatus, get_emqx_client
+from app.clients.emqx import EmqxClient, EmqxPublishError, PublishStatus, get_emqx_client
+from app.core.config import Settings, get_settings
+from app.db.session import ensure_schema_and_seed, get_db_session
 from app.main import create_app
 
 TEST_WEBHOOK_SECRET = "test-webhook-secret-token"
@@ -25,8 +25,6 @@ class RecordedCommand:
 
 
 class FakeEmqxClient(EmqxClient):
-    """可控的内存态 EMQX 替身，避免单测发起真实公网请求。"""
-
     def __init__(self) -> None:
         super().__init__(
             api_url="https://emqx.example.invalid/api/v5",
@@ -106,8 +104,6 @@ async def client(
 
 @dataclass
 class BrokenSession:
-    """模拟数据库连接不可用时的异常会话。"""
-
     exc: Exception = field(default_factory=lambda: TimeoutError("DB unreachable"))
 
     async def execute(self, *_args: object, **_kwargs: object) -> None:

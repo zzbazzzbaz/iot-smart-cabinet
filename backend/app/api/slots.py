@@ -4,11 +4,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import repository
-from app.config import Settings, get_settings
-from app.database import get_db_session
-from app.emqx_client import EmqxClient, EmqxPublishError, get_emqx_client
-from app.schemas import CommandCreateRequest, CommandLogRead, SlotRead, TelemetryPointRead
+from app.clients.emqx import EmqxClient, EmqxPublishError, get_emqx_client
+from app.core.config import Settings, get_settings
+from app.db import repository
+from app.db.session import get_db_session
+from app.schemas.command import CommandCreateRequest, CommandLogRead
+from app.schemas.slot import SlotRead, TelemetryPointRead
 
 router = APIRouter(prefix="/api/slots", tags=["slots"])
 
@@ -68,7 +69,6 @@ async def send_slot_command(
             detail="Failed to publish command to MQTT broker",
         ) from exc
 
-    # 此处不预改写门锁物理状态，等待设备端执行动作并回传最新遥测确认后再刷新数据库
     log = await repository.record_command(
         session,
         cmd_id=cmd_id,

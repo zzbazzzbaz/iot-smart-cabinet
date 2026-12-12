@@ -3,9 +3,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import repository
-from app.database import get_db_session
-from app.schemas import CommandLogRead
+from app.db import repository
+from app.db.session import get_db_session
+from app.schemas.command import CommandLogRead
 
 router = APIRouter(prefix="/api/commands", tags=["commands"])
 

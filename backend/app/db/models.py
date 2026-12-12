@@ -17,12 +17,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
-    """SQLAlchemy ORM 模型基类。"""
+    pass
 
 
 class CabinetSlot(Base):
-    """柜格实时状态表：按格号保存最新门锁状态与传感器压力读数。"""
-
     __tablename__ = "cabinet_slots"
 
     slot_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
@@ -38,8 +36,6 @@ class CabinetSlot(Base):
 
 
 class TelemetryLog(Base):
-    """传感器历史遥测时序表：用于查询并绘制各柜格压力变化趋势。"""
-
     __tablename__ = "telemetry_logs"
 
     id: Mapped[int] = mapped_column(
@@ -62,8 +58,6 @@ class TelemetryLog(Base):
 
 
 class CommandLog(Base):
-    """下行控制指令审计日志表：记录每条开关锁指令的下发来源与投递状态。"""
-
     __tablename__ = "command_logs"
 
     cmd_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
