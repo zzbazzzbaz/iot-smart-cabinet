@@ -7,10 +7,10 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      ALIYUN_REGION: ${{ vars.ALIYUN_REGION }}
-      ACR_REGISTRY: ${{ vars.ACR_REGISTRY }}
-      ACR_NAMESPACE: ${{ vars.ACR_NAMESPACE }}
-      ACR_REPOSITORY: ${{ vars.ACR_REPOSITORY }}
+      ALIYUN_REGION: cn-beijing
+      ACR_REGISTRY: crpi-nxj18b5xu59246gx.cn-beijing.personal.cr.aliyuncs.com
+      ACR_NAMESPACE: iot-cabinet-bj
+      ACR_REPOSITORY: cabinet-backend
     steps:
       - uses: actions/checkout@v4
 
@@ -25,6 +25,13 @@ jobs:
           uv run ruff check .
           uv run ty check
           uv run pytest -v
+
+      - name: Materialize runtime .env from Secret
+        env:
+          APP_DOTENV: ${{ secrets.APP_DOTENV }}
+        run: |
+          umask 077
+          printf '%s\n' "${APP_DOTENV}" > .env
 
       - name: Install Aliyun CLI
         run: |
@@ -73,23 +80,14 @@ jobs:
 
       - name: Run database migrations
         working-directory: backend
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          EMQX_API_URL: ${{ secrets.EMQX_API_URL }}
-          EMQX_API_KEY: ${{ secrets.EMQX_API_KEY }}
-          EMQX_API_SECRET: ${{ secrets.EMQX_API_SECRET }}
-          EMQX_DEVICE_ID: ${{ secrets.EMQX_DEVICE_ID }}
-          IOT_WEBHOOK_SECRET: ${{ secrets.IOT_WEBHOOK_SECRET }}
         run: uv run alembic upgrade head
 
       - name: Deploy container image to Aliyun FC 3.0
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          EMQX_API_URL: ${{ secrets.EMQX_API_URL }}
-          EMQX_API_KEY: ${{ secrets.EMQX_API_KEY }}
-          EMQX_API_SECRET: ${{ secrets.EMQX_API_SECRET }}
-          EMQX_DEVICE_ID: ${{ secrets.EMQX_DEVICE_ID }}
-          IOT_WEBHOOK_SECRET: ${{ secrets.IOT_WEBHOOK_SECRET }}
         run: |
-          python3 deploy/deploy_fc.py \
+          uv run --directory backend python ../deploy/deploy_fc.py \
+            --region "${ALIYUN_REGION}" \
             --image "${ACR_REGISTRY}/${ACR_NAMESPACE}/${ACR_REPOSITORY}:${GITHUB_SHA}"
+
+      - name: Clean up temporary .env
+        if: always()
+        run: rm -f .env

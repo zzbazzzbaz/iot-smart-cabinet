@@ -59,3 +59,10 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+# 执行逻辑说明：
+# 1. 通过 pydantic-settings 从根目录 .env 严格读取 5 项 EMQX 连接配置（无默认值，缺失或空值直接报错）。
+# 2. 检查并下载官方 ESP32 MicroPython 解释器固件二进制至 firmware/build/micropython.bin（已存在则复用）。
+# 3. 在内存中格式化 2MB LittleFS 虚拟文件系统，将 firmware/src/ 下全部 .py 源码及 /device_config.json 写入并导出为 build/vfs.bin。
+# 4. 生成 ESP-IDF / Wokwi 标准的烧录地址清单 build/flasher_args.json（0x1000 映射解释器，0x200000 映射业务文件系统）。
+

@@ -2,59 +2,36 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-ROOT_ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = ROOT_DIR / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.core.config import get_settings
 
 FC_FUNCTION_NAME = "iot-cabinet-api"
 FC_TRIGGER_NAME = "http-default"
 FC_RUNTIME = "custom-container"
 FC_CONTAINER_PORT = 9000
 
-REQUIRED_APP_ENV_KEYS = (
-    "DATABASE_URL",
-    "EMQX_API_URL",
-    "EMQX_API_KEY",
-    "EMQX_API_SECRET",
-    "EMQX_DEVICE_ID",
-    "IOT_WEBHOOK_SECRET",
-)
+
+def load_backend_env() -> dict[str, str]:
+    settings = get_settings()
+    return {key.upper(): str(value) for key, value in settings.model_dump().items()}
 
 
-def load_env_map() -> dict[str, str]:
-    merged: dict[str, str] = {}
-    if ROOT_ENV_PATH.exists():
-        for line in ROOT_ENV_PATH.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                merged[k.strip()] = v.strip().strip("'\"")
-
-    for key, value in os.environ.items():
-        if value:
-            merged[key] = value
-
-    missing = [
-        key for key in (*REQUIRED_APP_ENV_KEYS, "ALIYUN_REGION") if not merged.get(key)
-    ]
-    if missing:
-        raise ValueError(f"Missing required environment keys: {', '.join(missing)}")
-    return merged
-
-
-def run_aliyun_fc(
-    env_map: dict[str, str], args: list[str], *, check: bool = True
-) -> dict:
+def run_aliyun_fc(region: str, args: list[str], *, check: bool = True) -> dict:
     cmd = ["aliyun"]
-    profile = env_map.get("ALIYUN_CLI_PROFILE")
+    profile = os.environ.get("ALIYUN_CLI_PROFILE")
     if profile and not os.environ.get("GITHUB_ACTIONS"):
         cmd.extend(["-p", profile])
-    cmd.extend(
-        ["--region", env_map["ALIYUN_REGION"], "fc", *args, "--version", "2023-03-30"]
-    )
+    cmd.extend(["--region", region, "fc", *args, "--version", "2023-03-30"])
 
     proc = subprocess.run(
         cmd,
@@ -76,7 +53,7 @@ def run_aliyun_fc(
     )
 
 
-def build_function_payload(env_map: dict[str, str], image: str) -> dict:
+def build_function_payload(app_env: dict[str, str], image: str) -> dict:
     return {
         "description": "Smart Cabinet IoT Serverless API (Python 3.14 Custom Container)",
         "runtime": FC_RUNTIME,
@@ -90,13 +67,13 @@ def build_function_payload(env_map: dict[str, str], image: str) -> dict:
             "image": image,
             "port": FC_CONTAINER_PORT,
         },
-        "environmentVariables": {key: env_map[key] for key in REQUIRED_APP_ENV_KEYS},
+        "environmentVariables": app_env,
     }
 
 
-def delete_existing_function(env_map: dict[str, str]) -> None:
+def delete_existing_function(region: str) -> None:
     triggers_resp = run_aliyun_fc(
-        env_map,
+        region,
         ["ListTriggers", "--functionName", FC_FUNCTION_NAME],
         check=False,
     )
@@ -104,7 +81,7 @@ def delete_existing_function(env_map: dict[str, str]) -> None:
         name = trigger.get("triggerName")
         if name:
             run_aliyun_fc(
-                env_map,
+                region,
                 [
                     "DeleteTrigger",
                     "--functionName",
@@ -114,14 +91,14 @@ def delete_existing_function(env_map: dict[str, str]) -> None:
                 ],
                 check=False,
             )
-    run_aliyun_fc(env_map, ["DeleteFunction", "--functionName", FC_FUNCTION_NAME])
+    run_aliyun_fc(region, ["DeleteFunction", "--functionName", FC_FUNCTION_NAME])
 
 
-def wait_for_function_ready(env_map: dict[str, str], timeout_s: int = 180) -> None:
+def wait_for_function_ready(region: str, timeout_s: int = 180) -> None:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         fn_info = run_aliyun_fc(
-            env_map, ["GetFunction", "--functionName", FC_FUNCTION_NAME]
+            region, ["GetFunction", "--functionName", FC_FUNCTION_NAME]
         )
         state = fn_info.get("state")
         update_status = fn_info.get("lastUpdateStatus")
@@ -137,7 +114,7 @@ def wait_for_function_ready(env_map: dict[str, str], timeout_s: int = 180) -> No
     )
 
 
-def ensure_http_trigger(env_map: dict[str, str]) -> str:
+def ensure_http_trigger(region: str) -> str:
     trigger_config = json.dumps(
         {
             "authType": "anonymous",
@@ -145,7 +122,7 @@ def ensure_http_trigger(env_map: dict[str, str]) -> str:
         }
     )
     existing = run_aliyun_fc(
-        env_map,
+        region,
         [
             "GetTrigger",
             "--functionName",
@@ -166,7 +143,7 @@ def ensure_http_trigger(env_map: dict[str, str]) -> str:
             "triggerConfig": trigger_config,
         }
         trigger = run_aliyun_fc(
-            env_map,
+            region,
             [
                 "CreateTrigger",
                 "--functionName",
@@ -178,7 +155,7 @@ def ensure_http_trigger(env_map: dict[str, str]) -> str:
     else:
         body = {"qualifier": "LATEST", "triggerConfig": trigger_config}
         trigger = run_aliyun_fc(
-            env_map,
+            region,
             [
                 "UpdateTrigger",
                 "--functionName",
@@ -217,9 +194,9 @@ def verify_health(fc_url: str, retries: int = 10) -> None:
     raise RuntimeError(f"Health check failed for {health_url}: {last_err}")
 
 
-def deploy_with_rollback(env_map: dict[str, str], image: str) -> str:
+def deploy_with_rollback(region: str, app_env: dict[str, str], image: str) -> str:
     existing = run_aliyun_fc(
-        env_map, ["GetFunction", "--functionName", FC_FUNCTION_NAME], check=False
+        region, ["GetFunction", "--functionName", FC_FUNCTION_NAME], check=False
     )
     exists = (
         existing.get("error_code") != "FunctionNotFound"
@@ -230,10 +207,10 @@ def deploy_with_rollback(env_map: dict[str, str], image: str) -> str:
     if exists and existing.get("runtime") == FC_RUNTIME:
         previous_image = (existing.get("customContainerConfig") or {}).get("image")
     elif exists:
-        delete_existing_function(env_map)
+        delete_existing_function(region)
         exists = False
 
-    payload = build_function_payload(env_map, image)
+    payload = build_function_payload(app_env, image)
 
     try:
         if not exists:
@@ -241,7 +218,7 @@ def deploy_with_rollback(env_map: dict[str, str], image: str) -> str:
                 f"Creating FC 3.0 container function {FC_FUNCTION_NAME} with image {image}..."
             )
             run_aliyun_fc(
-                env_map,
+                region,
                 [
                     "CreateFunction",
                     "--body",
@@ -253,7 +230,7 @@ def deploy_with_rollback(env_map: dict[str, str], image: str) -> str:
                 f"Updating FC 3.0 container function {FC_FUNCTION_NAME} with image {image}..."
             )
             run_aliyun_fc(
-                env_map,
+                region,
                 [
                     "UpdateFunction",
                     "--functionName",
@@ -263,8 +240,8 @@ def deploy_with_rollback(env_map: dict[str, str], image: str) -> str:
                 ],
             )
 
-        wait_for_function_ready(env_map)
-        fc_url = ensure_http_trigger(env_map)
+        wait_for_function_ready(region)
+        fc_url = ensure_http_trigger(region)
         verify_health(fc_url)
         return fc_url
     except (RuntimeError, TimeoutError):
@@ -272,9 +249,9 @@ def deploy_with_rollback(env_map: dict[str, str], image: str) -> str:
             print(
                 f"Deployment failed; rolling back {FC_FUNCTION_NAME} to {previous_image}..."
             )
-            rollback_payload = build_function_payload(env_map, previous_image)
+            rollback_payload = build_function_payload(app_env, previous_image)
             run_aliyun_fc(
-                env_map,
+                region,
                 [
                     "UpdateFunction",
                     "--functionName",
@@ -283,19 +260,28 @@ def deploy_with_rollback(env_map: dict[str, str], image: str) -> str:
                     json.dumps(rollback_payload),
                 ],
             )
-            wait_for_function_ready(env_map)
+            wait_for_function_ready(region)
         raise
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
+    parser.add_argument("--region", default="cn-beijing")
     args = parser.parse_args()
 
-    env_map = load_env_map()
-    fc_url = deploy_with_rollback(env_map, args.image)
+    app_env = load_backend_env()
+    fc_url = deploy_with_rollback(args.region, app_env, args.image)
     print(f"FC_PUBLIC_URL={fc_url}")
 
 
 if __name__ == "__main__":
     main()
+
+# 执行逻辑说明：
+# 1. 解析命令行传入的容器镜像地址（--image）与地域（--region），直接复用 backend/app/core/config.py 的 Settings 从 .env 读取并校验后端所需环境变量（不重复维护 Key 清单，也不透传固件等无关密钥）。
+# 2. 查询阿里云 FC 3.0 上目标函数 iot-cabinet-api 是否存在，记录其当前运行的旧镜像地址用于异常回滚。
+# 3. 若函数不存在则创建 custom-container 函数；若旧函数不是容器运行时则先清理重建；否则直接更新镜像与环境变量。
+# 4. 轮询 GetFunction 等待函数状态就绪（Active / Successful），随后创建或更新匿名 HTTP 触发器（http-default）。
+# 5. 多次重试调用公网 GET /api/health 进行健康检查，确认容器与数据库连接正常后输出公网 URL。
+# 6. 若步骤 3~5 任一环节失败且存在旧版容器镜像，自动将 FC 函数回滚至旧镜像并等待恢复，再向上抛出异常终止发布。
