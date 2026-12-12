@@ -8,8 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.clients.emqx import EmqxClient, EmqxPublishError, PublishStatus, get_emqx_client
+from app.core import constants
 from app.core.config import Settings, get_settings
-from app.db.session import ensure_schema_and_seed, get_db_session
+from app.db.models import Base, CabinetSlot
+from app.db.session import get_db_session, insert_cabinet_slot
 from app.main import create_app
 
 TEST_WEBHOOK_SECRET = "test-webhook-secret-token"
@@ -69,7 +71,14 @@ async def db_engine() -> AsyncIterator[AsyncEngine]:
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    await ensure_schema_and_seed(engine, TEST_DEVICE_ID)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        seed_rows = [
+            {"slot_no": slot_no, "device_id": TEST_DEVICE_ID} for slot_no in constants.INITIAL_SLOT_NOS
+        ]
+        stmt = insert_cabinet_slot(conn.dialect.name).values(seed_rows)
+        stmt = stmt.on_conflict_do_nothing(index_elements=[CabinetSlot.slot_no])
+        await conn.execute(stmt)
     try:
         yield engine
     finally:

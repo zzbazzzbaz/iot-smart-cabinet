@@ -8,9 +8,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.core import constants
 from app.core.config import Settings, get_settings
-from app.db.models import Base, CabinetSlot
+from app.db.models import CabinetSlot
 
 
 def build_async_engine(database_url: str) -> AsyncEngine:
@@ -33,15 +32,6 @@ def _get_session_factory(database_url: str) -> async_sessionmaker[AsyncSession]:
 
 def insert_cabinet_slot(dialect_name: str):
     return sqlite_insert(CabinetSlot) if dialect_name == "sqlite" else pg_insert(CabinetSlot)
-
-
-async def ensure_schema_and_seed(engine: AsyncEngine, device_id: str) -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-        seed_rows = [{"slot_no": slot_no, "device_id": device_id} for slot_no in constants.INITIAL_SLOT_NOS]
-        stmt = insert_cabinet_slot(conn.dialect.name).values(seed_rows)
-        stmt = stmt.on_conflict_do_nothing(index_elements=[CabinetSlot.slot_no])
-        await conn.execute(stmt)
 
 
 async def get_db_session(
