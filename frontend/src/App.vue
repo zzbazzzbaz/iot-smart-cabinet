@@ -1,61 +1,70 @@
 <script setup lang="ts">
 import CabinetHeader from "./components/CabinetHeader.vue";
-import CommandLogTable from "./components/CommandLogTable.vue";
-import SlotCard from "./components/SlotCard.vue";
+import SlotDetailDrawer from "./components/SlotDetailDrawer.vue";
+import SlotListTable from "./components/SlotListTable.vue";
 import { useCabinetDashboard } from "./composables/useCabinetDashboard";
 
 const {
   slots,
-  histories,
-  commands,
-  health,
-  isOnline,
-  latencyMs,
-  lastSyncedAt,
+  onlineSlotCount,
   autoRefresh,
   isRefreshing,
+  isDetailLoading,
   pendingSlots,
   notice,
+  nowMs,
+  selectedSlot,
+  selectedHistory,
   refreshAll,
+  openSlotDetail,
+  closeSlotDetail,
   toggleSlot,
-  toggleAutoRefresh,
+  setAutoRefresh,
   dismissNotice,
 } = useCabinetDashboard();
 </script>
 
 <template>
-  <main class="dashboard-shell">
+  <main class="page-shell">
     <CabinetHeader
-      :health="health"
-      :is-online="isOnline"
-      :latency-ms="latencyMs"
-      :last-synced-at="lastSyncedAt"
+      :online-slot-count="onlineSlotCount"
+      :total-slot-count="slots.length"
       :auto-refresh="autoRefresh"
       :is-refreshing="isRefreshing"
-      @toggle-auto-refresh="toggleAutoRefresh"
+      @update-auto-refresh="setAutoRefresh"
       @refresh="refreshAll"
     />
 
-    <div v-if="notice" class="notice-banner" :class="`notice-banner--${notice.type}`" role="status">
-      <span>{{ notice.message }}</span>
-      <button type="button" class="notice-close" aria-label="关闭提示" @click="dismissNotice">✕</button>
-    </div>
+    <el-alert
+      v-if="notice"
+      :title="notice.message"
+      :type="notice.type"
+      show-icon
+      closable
+      @close="dismissNotice"
+    />
 
-    <section v-if="slots.length > 0" class="slots-grid" aria-label="储物柜实时状态">
-      <SlotCard
-        v-for="slot in slots"
-        :key="slot.slot_no"
-        :slot="slot"
-        :history="histories[slot.slot_no] ?? []"
-        :pending-action="pendingSlots[slot.slot_no]"
-        @toggle="toggleSlot"
-      />
-    </section>
+    <SlotListTable
+      v-if="slots.length > 0"
+      :slots="slots"
+      :now-ms="nowMs"
+      :pending-slots="pendingSlots"
+      @select="openSlotDetail"
+      @toggle="toggleSlot"
+    />
 
-    <section v-else class="slots-loading">
-      正在连接阿里云 FC 3.0 读取柜格状态…
-    </section>
+    <el-card v-else shadow="never" class="list-card">
+      <el-skeleton :rows="4" animated />
+    </el-card>
 
-    <CommandLogTable :commands="commands" />
+    <SlotDetailDrawer
+      :slot="selectedSlot"
+      :history="selectedHistory"
+      :now-ms="nowMs"
+      :is-loading="isDetailLoading"
+      :pending-action="selectedSlot ? pendingSlots[selectedSlot.slot_no] : undefined"
+      @close="closeSlotDetail"
+      @toggle="toggleSlot"
+    />
   </main>
 </template>

@@ -1,8 +1,6 @@
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 
 import {
-  fetchCommands,
-  fetchHealth,
   fetchSlotHistory,
   fetchSlots,
   sendSlotCommand,
@@ -10,13 +8,12 @@ import {
 import type {
   CabinetSlot,
   CommandAction,
-  CommandLog,
   DashboardNotice,
-  HealthStatus,
   TelemetryPoint,
 } from "../types/cabinet";
+import { isSlotOnline } from "../utils/formatters";
 
-export const POLL_INTERVAL_MS = 1800;
+export const POLL_INTERVAL_MS = 2000;
 
 function buildSlotsSignature(slotList: readonly CabinetSlot[]): string {
   return slotList
@@ -27,21 +24,33 @@ function buildSlotsSignature(slotList: readonly CabinetSlot[]): string {
 export function useCabinetDashboard() {
   const slots = ref<CabinetSlot[]>([]);
   const histories = ref<Record<number, TelemetryPoint[]>>({});
-  const commands = ref<CommandLog[]>([]);
-  const health = ref<HealthStatus | null>(null);
   const isOnline = ref(false);
-  const latencyMs = ref<number | null>(null);
-  const lastSyncedAt = ref<string | null>(null);
   const autoRefresh = ref(true);
   const isRefreshing = ref(false);
+  const isDetailLoading = ref(false);
   const pendingSlots = ref<Record<number, CommandAction | undefined>>({});
   const notice = ref<DashboardNotice | null>(null);
+  const selectedSlotNo = ref<number | null>(null);
+  const nowMs = ref(Date.now());
 
   let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let clockTimer: ReturnType<typeof setInterval> | null = null;
   const followUpTimers = new Set<ReturnType<typeof setTimeout>>();
   const slotSafetyTimers = new Map<number, ReturnType<typeof setTimeout>>();
   let lastSignature = "";
   let pollCycleCount = 0;
+
+  const selectedSlot = computed(
+    () => slots.value.find((slot) => slot.slot_no === selectedSlotNo.value) ?? null,
+  );
+
+  const selectedHistory = computed(() =>
+    selectedSlotNo.value !== null ? (histories.value[selectedSlotNo.value] ?? []) : [],
+  );
+
+  const onlineSlotCount = computed(
+    () => slots.value.filter((slot) => isSlotOnline(slot.updated_at, nowMs.value)).length,
+  );
 
   function clearSlotPending(slotNo: number): void {
     const nextPending = { ...pendingSlots.value };
@@ -68,26 +77,14 @@ export function useCabinetDashboard() {
     }
   }
 
-  async function refreshHistoriesAndCommands(slotList: readonly CabinetSlot[]): Promise<void> {
-    const [cmdResult, ...histResults] = await Promise.allSettled([
-      fetchCommands(15),
-      ...slotList.map(async (slot) => ({
-        slotNo: slot.slot_no,
-        points: await fetchSlotHistory(slot.slot_no, 30),
-      })),
-    ]);
-
-    if (cmdResult.status === "fulfilled") {
-      commands.value = cmdResult.value;
+  async function refreshSlotDetail(slotNo: number): Promise<void> {
+    isDetailLoading.value = true;
+    try {
+      const points = await fetchSlotHistory(slotNo, 50);
+      histories.value = { ...histories.value, [slotNo]: points };
+    } finally {
+      isDetailLoading.value = false;
     }
-
-    const updatedHistories: Record<number, TelemetryPoint[]> = { ...histories.value };
-    for (const item of histResults) {
-      if (item.status === "fulfilled") {
-        updatedHistories[item.value.slotNo] = item.value.points;
-      }
-    }
-    histories.value = updatedHistories;
   }
 
   async function syncPoll(forceDetails = false): Promise<void> {
@@ -96,11 +93,10 @@ export function useCabinetDashboard() {
     }
     isRefreshing.value = true;
     try {
-      const { slots: freshSlots, latencyMs: rtt } = await fetchSlots();
+      const { slots: freshSlots } = await fetchSlots();
       slots.value = freshSlots;
-      latencyMs.value = rtt;
       isOnline.value = true;
-      lastSyncedAt.value = new Date().toISOString();
+      nowMs.value = Date.now();
       reconcilePendingWithTelemetry(freshSlots);
 
       if (notice.value?.type === "error") {
@@ -112,25 +108,28 @@ export function useCabinetDashboard() {
       const changed = signature !== lastSignature;
       lastSignature = signature;
 
-      if (forceDetails || changed || pollCycleCount % 3 === 1 || commands.value.length === 0) {
-        await refreshHistoriesAndCommands(freshSlots);
+      if (selectedSlotNo.value !== null && (forceDetails || changed || pollCycleCount % 3 === 1)) {
+        await refreshSlotDetail(selectedSlotNo.value);
       }
-    } catch (error) {
+    } catch {
       isOnline.value = false;
-      const msg = error instanceof Error ? error.message : "云端 API 连接异常";
-      notice.value = { type: "error", message: `无法连接云端服务：${msg}` };
+      notice.value = { type: "error", message: "服务连接异常，请稍后重试" };
     } finally {
       isRefreshing.value = false;
     }
   }
 
   async function refreshAll(): Promise<void> {
-    try {
-      health.value = await fetchHealth();
-    } catch {
-      // 健康检查异常将在随后的 syncPoll 中统一呈现
-    }
     await syncPoll(true);
+  }
+
+  async function openSlotDetail(slotNo: number): Promise<void> {
+    selectedSlotNo.value = slotNo;
+    await refreshSlotDetail(slotNo);
+  }
+
+  function closeSlotDetail(): void {
+    selectedSlotNo.value = null;
   }
 
   function scheduleFollowUpPoll(delayMs: number): void {
@@ -151,14 +150,12 @@ export function useCabinetDashboard() {
 
     try {
       const cmd = await sendSlotCommand(slot.slot_no, nextAction);
-      commands.value = [cmd, ...commands.value.filter((item) => item.cmd_id !== cmd.cmd_id)].slice(0, 15);
 
       if (cmd.status === "device_offline") {
         clearSlotPending(slot.slot_no);
-        const deviceName = slot.device_id || "cabinet-01";
         notice.value = {
           type: "warning",
-          message: `指令已记录，但设备 ${deviceName} 当前未连接 MQTT（请确认 Wokwi 仿真已启动）`,
+          message: "设备当前离线，无法执行开关门操作",
         };
         await syncPoll(true);
         return;
@@ -168,7 +165,6 @@ export function useCabinetDashboard() {
         notice.value = null;
       }
 
-      // 下行指令送达后密集回采两次，等待设备回传最新状态；超过 3.5 秒未收到回传则解除锁定
       const safetyTimer = setTimeout(() => {
         clearSlotPending(slot.slot_no);
       }, 3500);
@@ -176,10 +172,9 @@ export function useCabinetDashboard() {
 
       scheduleFollowUpPoll(500);
       scheduleFollowUpPoll(1200);
-    } catch (error) {
+    } catch {
       clearSlotPending(slot.slot_no);
-      const msg = error instanceof Error ? error.message : "指令下发失败";
-      notice.value = { type: "error", message: `柜格控制指令失败：${msg}` };
+      notice.value = { type: "error", message: "开关门操作失败，请稍后重试" };
     }
   }
 
@@ -199,9 +194,9 @@ export function useCabinetDashboard() {
     }
   }
 
-  function toggleAutoRefresh(): void {
-    autoRefresh.value = !autoRefresh.value;
-    if (autoRefresh.value) {
+  function setAutoRefresh(enabled: boolean): void {
+    autoRefresh.value = enabled;
+    if (enabled) {
       startPolling();
       void syncPoll(true);
     } else {
@@ -218,10 +213,17 @@ export function useCabinetDashboard() {
     if (autoRefresh.value) {
       startPolling();
     }
+    clockTimer = setInterval(() => {
+      nowMs.value = Date.now();
+    }, 1000);
   });
 
   onUnmounted(() => {
     stopPolling();
+    if (clockTimer !== null) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
     for (const timer of followUpTimers) {
       clearTimeout(timer);
     }
@@ -235,18 +237,22 @@ export function useCabinetDashboard() {
   return {
     slots,
     histories,
-    commands,
-    health,
     isOnline,
-    latencyMs,
-    lastSyncedAt,
     autoRefresh,
     isRefreshing,
+    isDetailLoading,
     pendingSlots,
     notice,
+    nowMs,
+    onlineSlotCount,
+    selectedSlotNo,
+    selectedSlot,
+    selectedHistory,
     refreshAll,
+    openSlotDetail,
+    closeSlotDetail,
     toggleSlot,
-    toggleAutoRefresh,
+    setAutoRefresh,
     dismissNotice,
   };
 }

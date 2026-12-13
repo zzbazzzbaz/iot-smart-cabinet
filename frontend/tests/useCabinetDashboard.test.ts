@@ -27,7 +27,7 @@ const baseSlots: CabinetSlot[] = [
     pressure_raw: 0,
     pressure_grams: 0,
     is_occupied: false,
-    updated_at: "2026-12-12T01:00:00Z",
+    updated_at: "2026-12-12T00:50:00Z",
   },
 ];
 
@@ -46,18 +46,13 @@ function mountComposable() {
 describe("useCabinetDashboard", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-12T01:00:05Z"));
     vi.clearAllMocks();
 
-    mockedApi.fetchHealth.mockResolvedValue({
-      status: "ok",
-      database: "connected",
-      device_id: "cabinet-01",
-    });
     mockedApi.fetchSlots.mockResolvedValue({
       slots: baseSlots,
       latencyMs: 42,
     });
-    mockedApi.fetchCommands.mockResolvedValue([]);
     mockedApi.fetchSlotHistory.mockResolvedValue([]);
   });
 
@@ -65,25 +60,32 @@ describe("useCabinetDashboard", () => {
     vi.useRealTimers();
   });
 
-  it("loads initial data, polls periodically, and respects pause toggle", async () => {
+  it("loads list data, computes online count, and loads history on detail open", async () => {
     const { state, wrapper } = mountComposable();
     await flushPromises();
 
     expect(state.isOnline.value).toBe(true);
-    expect(state.latencyMs.value).toBe(42);
     expect(state.slots.value).toHaveLength(2);
-    expect(mockedApi.fetchSlots).toHaveBeenCalledTimes(1);
+    expect(state.onlineSlotCount.value).toBe(1);
+    expect(mockedApi.fetchSlotHistory).not.toHaveBeenCalled();
+
+    await state.openSlotDetail(1);
+    expect(state.selectedSlot.value?.slot_no).toBe(1);
+    expect(mockedApi.fetchSlotHistory).toHaveBeenCalledWith(1, 50);
 
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     await flushPromises();
     expect(mockedApi.fetchSlots).toHaveBeenCalledTimes(2);
 
-    state.toggleAutoRefresh();
+    state.setAutoRefresh(false);
     expect(state.autoRefresh.value).toBe(false);
 
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
     await flushPromises();
     expect(mockedApi.fetchSlots).toHaveBeenCalledTimes(2);
+
+    state.closeSlotDetail();
+    expect(state.selectedSlot.value).toBeNull();
 
     wrapper.unmount();
   });
@@ -125,7 +127,7 @@ describe("useCabinetDashboard", () => {
     wrapper.unmount();
   });
 
-  it("surfaces warning banner immediately when device is offline", async () => {
+  it("surfaces warning notice immediately when device is offline", async () => {
     const { state, wrapper } = mountComposable();
     await flushPromises();
 
@@ -144,7 +146,7 @@ describe("useCabinetDashboard", () => {
 
     expect(state.pendingSlots.value[1]).toBeUndefined();
     expect(state.notice.value?.type).toBe("warning");
-    expect(state.notice.value?.message).toContain("cabinet-01");
+    expect(state.notice.value?.message).toContain("离线");
 
     wrapper.unmount();
   });
