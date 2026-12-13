@@ -61,6 +61,9 @@ def test_settings() -> Settings:
         emqx_api_secret="test-secret",
         emqx_device_id=TEST_DEVICE_ID,
         iot_webhook_secret=TEST_WEBHOOK_SECRET,
+        otel_service_name="iot-cabinet-api-test",
+        otel_exporter_otlp_traces_endpoint="disabled",
+        otel_exporter_otlp_headers="none",
     )
 
 
@@ -102,7 +105,7 @@ async def client(
         async with session_factory() as session:
             yield session
 
-    app = create_app()
+    app = create_app(enable_telemetry=False)
     app.dependency_overrides[get_settings] = lambda: test_settings
     app.dependency_overrides[get_db_session] = override_get_db
     app.dependency_overrides[get_emqx_client] = lambda: fake_emqx

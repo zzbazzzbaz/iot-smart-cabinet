@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings, get_settings
+from app.core.telemetry import instrument_sqlalchemy_engine
 from app.db.models import CabinetSlot
 
 
@@ -17,11 +18,13 @@ def build_async_engine(database_url: str) -> AsyncEngine:
     if database_url.startswith("postgresql+asyncpg://") and "ssl=" not in database_url:
         connect_args = {"ssl": False, "timeout": 10}
 
-    return create_async_engine(
+    engine = create_async_engine(
         database_url,
         poolclass=NullPool,
         connect_args=connect_args,
     )
+    instrument_sqlalchemy_engine(engine)
+    return engine
 
 
 @lru_cache(maxsize=4)

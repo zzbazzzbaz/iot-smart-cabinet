@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     emqx_api_secret: Annotated[str, Field(min_length=1)]
     emqx_device_id: Annotated[str, Field(min_length=1)]
     iot_webhook_secret: Annotated[str, Field(min_length=1)]
+    otel_service_name: Annotated[str, Field(min_length=1)]
+    otel_exporter_otlp_traces_endpoint: Annotated[str, Field(min_length=1)]
+    otel_exporter_otlp_headers: Annotated[str, Field(min_length=1)]
 
 
 @lru_cache(maxsize=1)
