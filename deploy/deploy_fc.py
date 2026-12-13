@@ -19,6 +19,8 @@ FC_FUNCTION_NAME = "iot-cabinet-api"
 FC_TRIGGER_NAME = "http-default"
 FC_RUNTIME = "custom-container"
 FC_CONTAINER_PORT = 9000
+FC_SLS_PROJECT = "iot-cabinet-logs-bj"
+FC_SLS_LOGSTORE = "iot-cabinet-api"
 
 
 def load_backend_env() -> dict[str, str]:
@@ -66,6 +68,13 @@ def build_function_payload(app_env: dict[str, str], image: str) -> dict:
         "customContainerConfig": {
             "image": image,
             "port": FC_CONTAINER_PORT,
+        },
+        "logConfig": {
+            "project": FC_SLS_PROJECT,
+            "logstore": FC_SLS_LOGSTORE,
+            "enableRequestMetrics": True,
+            "enableInstanceMetrics": True,
+            "logBeginRule": "DefaultRegex",
         },
         "environmentVariables": app_env,
     }
@@ -281,7 +290,7 @@ if __name__ == "__main__":
 # 执行逻辑说明：
 # 1. 解析命令行传入的容器镜像地址（--image）与地域（--region），直接复用 backend/app/core/config.py 的 Settings 从 .env 读取并校验后端所需环境变量（不重复维护 Key 清单，也不透传固件等无关密钥）。
 # 2. 查询阿里云 FC 3.0 上目标函数 iot-cabinet-api 是否存在，记录其当前运行的旧镜像地址用于异常回滚。
-# 3. 若函数不存在则创建 custom-container 函数；若旧函数不是容器运行时则先清理重建；否则直接更新镜像与环境变量。
+# 3. 若函数不存在则创建 custom-container 函数；若旧函数不是容器运行时则先清理重建；否则直接更新镜像、环境变量与 SLS 日志配置（iot-cabinet-logs-bj / iot-cabinet-api）。
 # 4. 轮询 GetFunction 等待函数状态就绪（Active / Successful），随后创建或更新匿名 HTTP 触发器（http-default）。
 # 5. 多次重试调用公网 GET /api/health 进行健康检查，确认容器与数据库连接正常后输出公网 URL。
 # 6. 若步骤 3~5 任一环节失败且存在旧版容器镜像，自动将 FC 函数回滚至旧镜像并等待恢复，再向上抛出异常终止发布。
